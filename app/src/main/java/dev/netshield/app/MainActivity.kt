@@ -1,38 +1,40 @@
 package dev.netshield.app
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.net.wifi.WifiManager
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var stateText: TextView
     private lateinit var signalText: TextView
     private lateinit var dnsText: TextView
-    private lateinit var dohText: TextView
+    private lateinit var latencyText: TextView
+    private lateinit var speedText: TextView
     private lateinit var scoreText: TextView
-    private lateinit var stateText: TextView
-    private lateinit var checkButton: Button
+    private lateinit var testButton: Button
 
     companion object {
         init {
-            try {
-                System.loadLibrary("netshield_core")
-            } catch (_: UnsatisfiedLinkError) {
-                // Diagnostics remain usable with the Kotlin fallback.
-            }
+            try { System.loadLibrary("netshield_core") }
+            catch (_: UnsatisfiedLinkError) { /* Kotlin fallback remains available. */ }
         }
     }
 
@@ -41,204 +43,193 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
-        refreshDiagnostics()
+        runDiagnostics()
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply {
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP
-            setPadding(dp(22), dp(30), dp(22), dp(22))
-            setBackgroundColor(Color.rgb(8, 13, 25))
+            setPadding(dp(20), dp(28), dp(20), dp(24))
+            setBackgroundColor(Color.rgb(7, 12, 24))
         }
-
-        val title = TextView(this).apply {
+        page.addView(TextView(this).apply {
             text = "NETSHIELD"
-            textSize = 28f
+            textSize = 29f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
+        }, matchWrap())
+        page.addView(TextView(this).apply {
+            text = "NETWORK OPTIMIZATION • PRIVACY • DIAGNOSTICS"
+            textSize = 10f
             gravity = Gravity.CENTER
-        }
-        root.addView(title, matchWrap())
+            letterSpacing = 0.06f
+            setTextColor(Color.rgb(75, 165, 255))
+            setPadding(0, dp(7), 0, dp(24))
+        }, matchWrap())
 
-        val subtitle = TextView(this).apply {
-            text = "NETWORK OPTIMIZATION & PRIVACY"
-            textSize = 11f
-            setTextColor(Color.rgb(91, 174, 255))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(24))
-        }
-        root.addView(subtitle, matchWrap())
+        stateText = infoCard("Состояние: подготовка…")
+        page.addView(stateText, cardParams())
+        signalText = infoCard("Wi-Fi сигнал: —")
+        page.addView(signalText, cardParams())
+        dnsText = infoCard("DNS lookup: —")
+        page.addView(dnsText, cardParams())
+        latencyText = infoCard("TCP-задержка: —")
+        page.addView(latencyText, cardParams())
+        speedText = infoCard("Скорость загрузки: —")
+        page.addView(speedText, cardParams())
+        scoreText = infoCard("Оценка сети: —")
+        page.addView(scoreText, cardParams())
 
-        stateText = infoText("Diagnostics ready")
-        root.addView(stateText, matchWrap())
-        signalText = infoText("Wi-Fi signal: checking…")
-        root.addView(signalText, matchWrap())
-        dnsText = infoText("System DNS: checking…")
-        root.addView(dnsText, matchWrap())
-        dohText = infoText("Encrypted DNS test: not run")
-        root.addView(dohText, matchWrap())
-        scoreText = infoText("Connection estimate: —")
-        root.addView(scoreText, matchWrap())
-
-        checkButton = Button(this).apply {
-            text = "CHECK CONNECTION"
+        testButton = Button(this).apply {
+            text = "ПРОВЕРИТЬ ИНТЕРНЕТ"
             isAllCaps = false
-            setOnClickListener { refreshDiagnostics() }
+            setOnClickListener { runDiagnostics() }
         }
-        root.addView(checkButton, matchWrap().apply { topMargin = dp(14) })
+        page.addView(testButton, buttonParams())
 
-        val privateDnsButton = Button(this).apply {
-            text = "OPEN ANDROID PRIVATE DNS"
-            isAllCaps = false
-            setOnClickListener { openPrivateDnsSettings() }
-        }
-        root.addView(privateDnsButton, matchWrap().apply { topMargin = dp(8) })
+        page.addView(sectionTitle("ПРИВАТНОСТЬ И ОПТИМИЗАЦИЯ"), matchWrap())
+        page.addView(settingsButton("Открыть настройки Private DNS") {
+            openSettings(Settings.ACTION_PRIVATE_DNS_SETTINGS)
+        }, buttonParams())
+        page.addView(settingsButton("Открыть экономию трафика Android") {
+            openSettings(Settings.ACTION_DATA_SAVER_SETTINGS)
+        }, buttonParams())
 
-        val note = TextView(this).apply {
-            text = "Privacy note: the encrypted-DNS test sends only a test lookup to Cloudflare. It does not change DNS for other apps. Android Private DNS is configured in system settings. No app can make all traffic invisible: your network provider can still see connection metadata and destination IP addresses."
+        page.addView(TextView(this).apply {
+            text = "NETSHIELD измеряет DNS, TCP-задержку и небольшую тестовую загрузку (до 512 КБ). Настройки Private DNS и экономии данных открываются в Android. Приложение не скрывает трафик от оператора, не меняет маршруты других приложений и не усиливает радиосигнал. Результаты теста зависят от сервера и текущей сети."
             textSize = 12f
-            setTextColor(Color.rgb(160, 174, 195))
-            setPadding(0, dp(20), 0, 0)
-        }
-        root.addView(note, matchWrap())
+            setTextColor(Color.rgb(145, 160, 183))
+            setPadding(dp(4), dp(18), dp(4), 0)
+        }, matchWrap())
 
-        val optimizationNote = TextView(this).apply {
-            text = "Optimization: NETSHIELD uses bounded network timeouts and runs checks off the UI thread. It cannot boost radio signal or promise faster internet."
-            textSize = 12f
-            setTextColor(Color.rgb(125, 145, 174))
-            setPadding(0, dp(12), 0, 0)
-        }
-        root.addView(optimizationNote, matchWrap())
-        setContentView(root)
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(page)
+        })
     }
 
-    private fun infoText(value: String) = TextView(this).apply {
-        text = value
-        textSize = 15f
-        setTextColor(Color.WHITE)
-        setPadding(dp(14), dp(15), dp(14), dp(15))
-        setBackgroundColor(Color.rgb(19, 29, 49))
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(9) }
-    }
-
-    private fun matchWrap() = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-    )
-
-    private fun refreshDiagnostics() {
-        checkButton.isEnabled = false
-        stateText.text = "Checking connection…"
+    private fun runDiagnostics() {
+        testButton.isEnabled = false
+        stateText.text = "Состояние: выполняется проверка…"
+        speedText.text = "Скорость загрузки: измеряется…"
         worker.execute {
             val rssi = readWifiRssi()
-            val wifi = rssi != null
-            val start = System.nanoTime()
+            val dnsStart = System.nanoTime()
             val dnsOk = try {
-                InetAddress.getByName("example.com")
+                InetAddress.getAllByName("example.com")
                 true
-            } catch (_: Exception) {
-                false
-            }
-            val dnsMs = if (dnsOk) {
-                ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
-            } else {
-                -1L
-            }
-
-            val dohResult = testEncryptedDns()
-            val safeRssi = rssi ?: -127
+            } catch (_: Exception) { false }
+            val dnsMs = if (dnsOk) ((System.nanoTime() - dnsStart) / 1_000_000L).coerceAtLeast(1L) else -1L
+            val tcpMs = measureTcpLatency()
+            val downloadMbps = measureDownloadMbps()
+            val wifi = rssi != null
             val score = try {
-                nativeQualityScore(safeRssi, dnsMs, wifi)
+                nativeQualityScore(rssi ?: -127, dnsMs, wifi)
             } catch (_: UnsatisfiedLinkError) {
-                fallbackScore(safeRssi, dnsMs, wifi)
+                fallbackScore(rssi, dnsMs, tcpMs)
             } catch (_: RuntimeException) {
-                fallbackScore(safeRssi, dnsMs, wifi)
+                fallbackScore(rssi, dnsMs, tcpMs)
             }
-
             runOnUiThread {
-                signalText.text = "Wi-Fi signal: " + (rssi?.let { "$it dBm" } ?: "unavailable")
-                dnsText.text = if (dnsOk) "System DNS lookup: $dnsMs ms" else "System DNS lookup: failed"
-                dohText.text = dohResult
-                scoreText.text = "Diagnostic estimate: $score / 100"
-                stateText.text = if (dnsOk) "Connection check complete" else "DNS check needs attention"
-                checkButton.isEnabled = true
+                stateText.text = if (dnsOk) "Состояние: интернет доступен" else "Состояние: DNS-проверка не прошла"
+                signalText.text = "Wi-Fi сигнал: " + (rssi?.let { "$it dBm" } ?: "недоступен / не Wi-Fi")
+                dnsText.text = if (dnsOk) "DNS lookup: $dnsMs мс" else "DNS lookup: ошибка"
+                latencyText.text = if (tcpMs >= 0L) "TCP connect: $tcpMs мс" else "TCP connect: недоступно"
+                speedText.text = if (downloadMbps >= 0.0) "Тест загрузки: %.2f Мбит/с".format(downloadMbps)
+                    else "Тест загрузки: не удалось измерить"
+                scoreText.text = "Диагностическая оценка: $score / 100"
+                testButton.isEnabled = true
             }
-        }
-    }
-
-    private fun testEncryptedDns(): String {
-        var connection: HttpURLConnection? = null
-        return try {
-            val start = System.nanoTime()
-            connection = (URL(
-                "https://cloudflare-dns.com/dns-query?name=example.com&type=A"
-            ).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 4500
-                readTimeout = 4500
-                useCaches = false
-                setRequestProperty("Accept", "application/dns-json")
-                setRequestProperty("User-Agent", "NETSHIELD-Android")
-            }
-            val code = connection.responseCode
-            if (code == HttpURLConnection.HTTP_OK) {
-                connection.inputStream.use { stream ->
-                    val buffer = ByteArray(1024)
-                    while (stream.read(buffer) != -1) {
-                        // Read the small DNS JSON response to complete the request.
-                    }
-                }
-                val elapsed = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
-                "Encrypted DNS (Cloudflare DoH): working, $elapsed ms"
-            } else {
-                "Encrypted DNS test: HTTP $code"
-            }
-        } catch (_: Exception) {
-            "Encrypted DNS test: unavailable (network or resolver error)"
-        } finally {
-            connection?.disconnect()
-        }
-    }
-
-    private fun openPrivateDnsSettings() {
-        try {
-            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                Intent(Settings.ACTION_PRIVATE_DNS_SETTINGS)
-            } else {
-                Intent(Settings.ACTION_WIRELESS_SETTINGS)
-            }
-            startActivity(intent)
-        } catch (_: Exception) {
-            startActivity(Intent(Settings.ACTION_SETTINGS))
         }
     }
 
     @Suppress("DEPRECATION")
-    private fun readWifiRssi(): Int? {
+    private fun readWifiRssi(): Int? = try {
+        val manager = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+        val info = manager.connectionInfo ?: return null
+        if (info.networkId == -1 || info.rssi <= -100) null else info.rssi
+    } catch (_: Exception) { null }
+
+    private fun measureTcpLatency(): Long = try {
+        val start = System.nanoTime()
+        Socket().use { it.connect(InetSocketAddress("1.1.1.1", 443), 4500) }
+        ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+    } catch (_: Exception) { -1L }
+
+    private fun measureDownloadMbps(): Double {
+        var connection: HttpURLConnection? = null
         return try {
-            val manager = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
-            val info = manager.connectionInfo ?: return null
-            if (info.networkId == -1 || info.rssi <= -100) null else info.rssi
-        } catch (_: SecurityException) {
-            null
-        } catch (_: Exception) {
-            null
-        }
+            connection = (URL("https://speed.cloudflare.com/__down?bytes=524288").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 7000
+                readTimeout = 9000
+                requestMethod = "GET"
+                useCaches = false
+            }
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                var total = 0L
+                val start = System.nanoTime()
+                while (total < 524288L) {
+                    val count = input.read(buffer, 0, minOf(buffer.size.toLong(), 524288L - total).toInt())
+                    if (count <= 0) break
+                    total += count
+                }
+                val seconds = (System.nanoTime() - start).toDouble() / 1_000_000_000.0
+                if (total <= 0L || seconds <= 0.0) -1.0 else total * 8.0 / seconds / 1_000_000.0
+            }
+        } catch (_: Exception) { -1.0 }
+        finally { connection?.disconnect() }
     }
 
-    private fun fallbackScore(rssi: Int, dnsMs: Long, wifi: Boolean): Int {
-        var score = if (wifi) ((rssi + 100) * 2).coerceIn(0, 100) else 35
-        if (dnsMs < 0) score -= 35
-        else if (dnsMs > 800) score -= 25
-        else if (dnsMs > 300) score -= 12
+    private fun fallbackScore(rssi: Int?, dnsMs: Long, tcpMs: Long): Int {
+        var score = if (rssi != null) ((rssi + 100) * 2).coerceIn(0, 100) else 35
+        if (dnsMs < 0L) score -= 30 else if (dnsMs > 700L) score -= 20 else if (dnsMs > 300L) score -= 10
+        if (tcpMs > 500L) score -= 10
         return score.coerceIn(0, 100)
     }
 
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
+    private fun openSettings(action: String) {
+        try { startActivity(Intent(action)) }
+        catch (_: ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+    }
+
+    private fun infoCard(value: String) = TextView(this).apply {
+        text = value
+        textSize = 15f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
+        setPadding(dp(15), dp(17), dp(15), dp(17))
+        setBackgroundColor(Color.rgb(18, 30, 52))
+    }
+
+    private fun sectionTitle(value: String) = TextView(this).apply {
+        text = value
+        textSize = 12f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.rgb(75, 165, 255))
+        setPadding(dp(2), dp(12), dp(2), dp(12))
+    }
+
+    private fun settingsButton(label: String, action: () -> Unit) = Button(this).apply {
+        text = label
+        isAllCaps = false
+        setOnClickListener { action() }
+    }
+
+    private fun cardParams() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { bottomMargin = dp(9) }
+
+    private fun buttonParams() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { bottomMargin = dp(8) }
+
+    private fun matchWrap() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    )
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
         worker.shutdownNow()
