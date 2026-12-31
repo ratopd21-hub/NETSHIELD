@@ -28,3 +28,5 @@ cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release
 
 ## Permissions
 The app requests internet access for DNS timing and Wi-Fi state access for diagnostics. Android may return unknown Wi-Fi details depending on OS version and permission/privacy settings.
+
+The APK workflow installs only the Android SDK platform tools, Android 35 platform/build tools, and NDK 27.0.12077973 before compiling.
