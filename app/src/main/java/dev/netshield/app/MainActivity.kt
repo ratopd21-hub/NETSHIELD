@@ -145,11 +145,15 @@ class MainActivity : Activity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun readWifiRssi(): Int? = try {
-        val manager = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
-        val info = manager.connectionInfo ?: return null
-        if (info.networkId == -1 || info.rssi <= -100) null else info.rssi
-    } catch (_: Exception) { null }
+    private fun readWifiRssi(): Int? {
+        return try {
+            val manager = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+            val info = manager.connectionInfo
+            if (info == null || info.networkId == -1 || info.rssi <= -100) null else info.rssi
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun measureTcpLatency(): Long = try {
         val start = System.nanoTime()
