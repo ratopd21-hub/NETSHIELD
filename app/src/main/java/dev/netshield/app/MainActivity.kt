@@ -90,10 +90,10 @@ class MainActivity : Activity() {
 
         page.addView(sectionTitle("ПРИВАТНОСТЬ И ОПТИМИЗАЦИЯ"), matchWrap())
         page.addView(settingsButton("Открыть настройки Private DNS") {
-            openSettings(Settings.ACTION_PRIVATE_DNS_SETTINGS)
+            openSettings("android.settings.PRIVATE_DNS_SETTINGS")
         }, buttonParams())
         page.addView(settingsButton("Открыть экономию трафика Android") {
-            openSettings(Settings.ACTION_DATA_SAVER_SETTINGS)
+            openSettings("android.settings.DATA_SAVER_SETTINGS")
         }, buttonParams())
 
         page.addView(TextView(this).apply {
